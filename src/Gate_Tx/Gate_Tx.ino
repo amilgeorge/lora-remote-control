@@ -696,9 +696,9 @@ void startProvisioning() {
     // The provision library will automatically start an internal Wi-Fi connection
     // attempt once credentials are received.
     WiFiProv.beginProvision(
-        WIFI_PROV_SCHEME_BLE, 
-        WIFI_PROV_SCHEME_HANDLER_FREE_BTDM, 
-        WIFI_PROV_SECURITY_1, 
+        NETWORK_PROV_SCHEME_BLE, 
+        NETWORK_PROV_SCHEME_HANDLER_FREE_BTDM, 
+        NETWORK_PROV_SECURITY_1, 
         PROV_POP_KEY, 
         PROV_SERVICE_NAME
     );
