@@ -29,10 +29,10 @@ jobs:
       - name: Install core and libraries
         run: |
           arduino-cli config init
-          arduino-cli config add board_manager.additional_urls https://resource.heltec.cn/download/package_heltec_esp32_index.json
+          arduino-cli config add board_manager.additional_urls https://github.com/Heltec-Aaron-Lee/WiFi_Kit_series/releases/download/0.0.7/package_heltec_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install Heltec-esp32:esp32
-          arduino-cli lib install "Heltec ESP32 Dev-Boards" "U8g2" "Blynk"
+          arduino-cli core install Heltec-esp32:esp32@0.0.7
+          arduino-cli lib install "U8g2" "Blynk"
 
       - name: Compile
         run: |
