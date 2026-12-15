@@ -1,0 +1,9 @@
+Use android app ESP BLE Prov and provide Wifi credentials
+
+Use Blynk app and connect with credentials. 
+
+Document system behaviors
+
+- If no wifi network available or setup/connected, will revert to local operation after 5 min
+- Press remote button for 10sec to reset wifi credentials (in normal mode or once in local mode)
+- Wait for wifi connection for remote to be ready for operation

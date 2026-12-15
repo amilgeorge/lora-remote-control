@@ -1,0 +1,15 @@
+# Secrets (never commit)
+src/Gate_Tx/secrets.h
+src/Gate_Tx/Blynk_details.txt
+
+# Arduino / build artifacts
+build/
+*.bin
+*.elf
+*.hex
+*.map
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

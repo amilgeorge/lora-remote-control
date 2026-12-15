@@ -1,0 +1,479 @@
+//---------------------------------------------------------------------------------------------//
+//---------------------------------------------------------------------------------------------//
+//---------------------------------------------------------------------------------------------//
+//                                                                                             //
+//                     LoRa Remote for Gate Control - Receiver Code                            //
+//                                                                                             //
+//  Author : Geo Mathews                                                                       //
+//  Date: 08Nov2025                                                                            //
+//  Rev: GDHelTecLoRa_GC11                                                                     //
+//                                                                                             //
+//---------------------------------------------------------------------------------------------//
+//---------------------------------------------------------------------------------------------//
+//---------------------------------------------------------------------------------------------//
+
+#define DEBUG // Uncomment for debug output
+
+#include <Arduino.h>
+#include <LoRaWan_APP.h>
+#include <U8g2lib.h>
+
+// Define RADIO_DIO_0 based on board version
+#if defined(WIFI_LORA_32_V3)
+#define RADIO_DIO_0 14 // GPIO14 for V3 (SX1262)
+#else
+#define RADIO_DIO_0 26 // GPIO26 for V2 (SX1276/78)
+#endif
+
+#define RF_FREQUENCY 863000000 // Hz
+#define TX_OUTPUT_POWER 22 // dBm
+#define LORA_BANDWIDTH 0 // 125 kHz
+#define LORA_SPREADING_FACTOR 7
+#define LORA_CODINGRATE 1 // 4/5
+#define LORA_PREAMBLE_LENGTH 8
+#define LORA_FIX_LENGTH_PAYLOAD_ON false
+#define LORA_IQ_INVERSION_ON false
+#define RX_TIMEOUT_VALUE 2000 // Matches Tx TX_TIMEOUT
+#define BUFFER_SIZE 20 // Reduced from 30
+#define DEEP_SLEEP_TIMEOUT 60000 // 60 seconds
+#define BUZZER_PIN 25 // Piezo buzzer on GPIO 25
+#define RELAY 45 // RELAY Control on GPIO 45
+#define RELAY_ONTIME 1000  //Duration for Relay ON
+#define BUZZER_FREQ 2000 // 2 kHz tone
+#define USER_LED 35 // GPIO35 for user LED
+#define ACK_DISPLAY_TIMEOUT 2000 // 1s for ACK display
+#define BLACK 0 //OLED display color
+#define WHITE 1 //OLED display color
+
+// Static encryption key (8 bytes, matches Tx)
+const uint8_t ENCRYPTION_KEY[8] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18};
+
+const int BOTTOM_ROW_Y = 112; //Last row display
+
+// 'Splash', 64x128px
+const unsigned char lcd_bitmap [] PROGMEM = {
+	// 'GDesign_Logo_Flat, 64x128px
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0xc0, 0x3f, 0x80, 0xff, 0xff, 
+	0xff, 0x7f, 0x00, 0xe0, 0x07, 0x00, 0xf8, 0xff, 0xff, 0x1f, 0x00, 0xf0, 0x01, 0x00, 0xe0, 0xff, 
+	0xff, 0x0f, 0x00, 0xf8, 0x00, 0x00, 0xc0, 0xff, 0xff, 0x07, 0x00, 0x7c, 0x00, 0x00, 0x80, 0xff, 
+	0xff, 0x03, 0x00, 0x3e, 0x00, 0x00, 0x00, 0xff, 0xff, 0x01, 0x00, 0x1f, 0x00, 0x00, 0x00, 0xfe, 
+	0xff, 0x01, 0xe0, 0x1f, 0x80, 0x0f, 0x00, 0xfc, 0xff, 0x00, 0xfe, 0x0f, 0xe0, 0xff, 0x01, 0xfc, 
+	0x7f, 0x00, 0xff, 0x0f, 0x30, 0xc0, 0x07, 0xf8, 0x7f, 0x80, 0xff, 0x07, 0xb8, 0x00, 0x06, 0xf8, 
+	0x7f, 0xc0, 0xff, 0x07, 0xb8, 0xfe, 0x0e, 0xf8, 0x3f, 0xc0, 0xff, 0x07, 0xbc, 0xc0, 0x0f, 0xf0, 
+	0x3f, 0xc0, 0xff, 0xff, 0xbf, 0xfc, 0x1f, 0xf0, 0x3f, 0xe0, 0x01, 0x00, 0xb8, 0x80, 0x1f, 0xf0, 
+	0x3f, 0xe0, 0x03, 0x00, 0xb8, 0xfe, 0x1e, 0xf0, 0x3f, 0xe0, 0x07, 0x00, 0x38, 0x00, 0x1e, 0xf0, 
+	0x3f, 0xe0, 0x0f, 0x00, 0xb8, 0x82, 0x1f, 0xf0, 0x3f, 0xe0, 0x0f, 0x00, 0xb8, 0xfc, 0x1f, 0xf0, 
+	0x3f, 0xe0, 0x1f, 0x00, 0xb8, 0xf8, 0x1f, 0xf0, 0x3f, 0xc0, 0x3f, 0x00, 0xb8, 0xfe, 0x0f, 0xf0, 
+	0x7f, 0xc0, 0xff, 0x07, 0xb8, 0x00, 0x0e, 0xf0, 0x7f, 0x80, 0xff, 0x07, 0xb8, 0xff, 0x06, 0xf8, 
+	0x7f, 0x80, 0xff, 0x07, 0x38, 0xc0, 0x03, 0xf8, 0xff, 0x00, 0xfe, 0x03, 0xfc, 0xff, 0x01, 0xfc, 
+	0xff, 0x00, 0x00, 0x00, 0xfc, 0x00, 0x00, 0xfc, 0xff, 0x01, 0x00, 0x00, 0x7e, 0x00, 0x00, 0xfe, 
+	0xff, 0x03, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xff, 0x07, 0x00, 0x00, 0x1f, 0x00, 0x00, 0xff, 
+	0xff, 0x0f, 0x00, 0x80, 0x0f, 0x00, 0xc0, 0xff, 0xff, 0x1f, 0x00, 0xe0, 0x07, 0x00, 0xe0, 0xff, 
+	0xff, 0x7f, 0x00, 0xf0, 0x03, 0x00, 0xf8, 0xff, 0xff, 0xff, 0x03, 0xfe, 0x03, 0x00, 0xff, 0xff, 
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+
+//const uint8_t* bitmap_ptr = (const uint8_t*)lcd_bitmap;
+
+char rxpacket[BUFFER_SIZE];
+char txpacket[BUFFER_SIZE];
+char decrypted_packet[BUFFER_SIZE];
+
+// Declare callback functions with C linkage
+extern "C" {
+    void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr);
+    void OnTxDone(void);
+    void OnTxTimeout(void);
+}
+
+static RadioEvents_t RadioEvents;
+
+typedef enum {
+    LOWPOWER,
+    STATE_RX,
+    STATE_TX
+} States_t;
+States_t state = STATE_RX;
+
+//---------------------------------------------------------------------------------------------//
+
+int16_t Rssi = 0;
+bool receiveflag = false;
+bool ledFlashing = false;
+bool ackDisplayed = false;
+bool ackSent = false;
+unsigned long lastActivityTime = 0;
+unsigned long ledFlashStart = 0;
+unsigned long ackDisplayStart = 0;
+
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C factory_display(U8G2_R1, /* reset=*/ RST_OLED, /* clock=*/ SCL_OLED, /* data=*/ SDA_OLED);
+
+//---------------------------------------------------------------------------------------------//
+
+void beepTwice(void) {
+    for (int i = 0; i < 2; i++) {
+        tone(BUZZER_PIN, BUZZER_FREQ);
+        delay(100);
+        noTone(BUZZER_PIN);
+        delay(100);
+    }
+}
+
+//------------------------------Display Functions--------------------------------------------//
+
+// Encapsulated function to draw the small ticks next to "Ready !!"
+// Step 1: Draw first tick (TX Done)
+// Step 2: Draw second tick (ACK Received)
+void drawStatusTicks(int step) {
+    // Clear any previous ticks first by drawing black over the area
+    factory_display.setDrawColor(BLACK);
+    factory_display.drawBox(40, BOTTOM_ROW_Y, 27, 16); // Area where ticks are drawn (approx)
+    
+    factory_display.setDrawColor(WHITE);
+
+    const int X_OFFSET = 7; // Shift ticks 7 pixels to the right
+    
+    // First Tick (Always drawn if step >= 1)
+    if (step >= 1) {
+        // Adjusted: X: 43+7=50, 44+7=51, 48+7=55
+        factory_display.drawLine(43 + X_OFFSET, 117, 44 + X_OFFSET, 121);
+        factory_display.drawLine(44 + X_OFFSET, 121, 48 + X_OFFSET, 112);
+    }
+    
+    // Second Tick (Only drawn if step >= 2)
+    if (step >= 2) {
+        // Adjusted: X: 51+7=58, 52+7=59, 56+7=63 (Hits the very right edge)
+        factory_display.drawLine(51 + X_OFFSET, 117, 52 + X_OFFSET, 121);
+        factory_display.drawLine(52 + X_OFFSET, 121, 56 + X_OFFSET, 112);
+    }
+    
+    factory_display.sendBuffer(); // Update the screen immediately
+}
+
+// Update the bottom status row (Y=118)
+void updateBottomRow(const char* text) {
+    
+    // --- 1. Define Area and Clear it (Bottom 10 pixels, text width area) ---
+    const int CLEAR_HEIGHT = 16; 
+    factory_display.setDrawColor(BLACK); 
+    factory_display.drawBox(0, BOTTOM_ROW_Y, 44, CLEAR_HEIGHT); 
+
+    // Set color back to WHITE for drawing the new text
+    factory_display.setDrawColor(WHITE); 
+    factory_display.setFont(u8g2_font_helvR08_tr);
+    factory_display.setFontMode(0);
+    
+    // --- 2. Display New Text ---
+    factory_display.setFontPosTop();
+    factory_display.drawStr(0, BOTTOM_ROW_Y, text);
+    
+    // --- 3. Update Display ---
+    factory_display.sendBuffer();
+}
+
+// Encrypt or decrypt data using XOR with the static key
+void xor_crypt(char *data, uint16_t length) {
+    for (uint16_t i = 0; i < length; i++) {
+        data[i] ^= ENCRYPTION_KEY[i % 8];
+    }
+}
+
+extern "C" void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
+    Rssi = rssi;
+
+    if (size <= BUFFER_SIZE) {
+        memcpy(rxpacket, payload, size);
+        rxpacket[size] = '\0';
+        // Decrypt the received packet
+        memcpy(decrypted_packet, rxpacket, size);
+        decrypted_packet[size] = '\0';
+        xor_crypt(decrypted_packet, size);
+        #ifdef DEBUG
+        Serial.printf("\nDecrypted: \"%s\" with RSSI %d, length %d\n", decrypted_packet, rssi, size);
+        #endif
+        // Extract command by ignoring random number (everything after ':')
+        char *command = strtok(decrypted_packet, ":");
+        if (command && strstr(command, "ACK") != NULL) {
+            #ifdef DEBUG
+            Serial.println("Ignoring ACK packet");
+            #endif
+            state = STATE_RX;
+        } else if (command && strstr(command, "WAKEUP") != NULL) {
+            #ifdef DEBUG
+            Serial.println("Received WAKEUP packet, waiting for GATE COMMAND");
+            #endif
+            drawStatusTicks(1);
+            state = STATE_RX;
+        } else if (command && strstr(command, "GATE COMMAND") != NULL) {
+            #ifdef DEBUG
+            Serial.println("Received GATE COMMAND, sending ACK");
+            #endif
+            lastActivityTime = millis();
+            digitalWrite(USER_LED, HIGH);
+            digitalWrite(RELAY, HIGH);
+            ledFlashStart = millis();
+            ledFlashing = true;
+            drawSymbol();
+            beepTwice();
+            state = STATE_TX;
+        } else {
+            #ifdef DEBUG
+            Serial.println("Invalid packet format, ignoring");
+            #endif
+            receiveflag = true; // Non-ACK/WAKEUP/GATE COMMAND packet
+            state = STATE_RX;
+        }
+    } else {
+        #ifdef DEBUG
+        Serial.println("Error: Packet too large!");
+        #endif
+        state = STATE_RX;
+    }
+    Radio.Sleep();
+}
+
+extern "C" void OnTxDone(void) {
+    #ifdef DEBUG
+    Serial.println("ACK sent");
+    #endif
+    ackSent = true;
+    ackDisplayed = true;
+    ackDisplayStart = millis();
+    updateBottomRow("ACK'ed");
+    drawStatusTicks(2); // Second tick on sending ACK
+    Serial.println("Debug : ACK sent");
+    state = STATE_RX;
+}
+
+extern "C" void OnTxTimeout(void) {
+    Radio.Sleep();
+    #ifdef DEBUG
+    Serial.println("ACK timeout");
+    #endif
+    state = STATE_RX;
+}
+
+void drawSymbol(){
+    factory_display.setFont(u8g2_font_open_iconic_all_6x_t);
+    factory_display.drawGlyph(10,30,205);
+    factory_display.sendBuffer();
+    factory_display.setFont(u8g2_font_helvR08_tr);
+}
+
+void clearSymbol(){
+    factory_display.setDrawColor(BLACK);
+    factory_display.drawBox(0,30,64,64);
+    factory_display.setDrawColor(WHITE); // Restore color
+    factory_display.sendBuffer();
+}
+
+void lora_init(void) {
+    #ifdef DEBUG
+    Serial.println("Starting LoRa initialization...");
+    #endif
+    Mcu.begin(HELTEC_BOARD, SLOW_CLK_TPYE);
+    RadioEvents.RxDone = OnRxDone;
+    RadioEvents.TxDone = OnTxDone;
+    RadioEvents.TxTimeout = OnTxTimeout;
+    Radio.Init(&RadioEvents);
+    Radio.SetChannel(RF_FREQUENCY);
+    Radio.SetTxConfig(MODEM_LORA, TX_OUTPUT_POWER, 0, LORA_BANDWIDTH,
+                      LORA_SPREADING_FACTOR, LORA_CODINGRATE,
+                      LORA_PREAMBLE_LENGTH, LORA_FIX_LENGTH_PAYLOAD_ON,
+                      true, 0, 0, LORA_IQ_INVERSION_ON, 3000);
+    Radio.SetRxConfig(MODEM_LORA, LORA_BANDWIDTH, LORA_SPREADING_FACTOR,
+                      LORA_CODINGRATE, 0, LORA_PREAMBLE_LENGTH,
+                      0, LORA_FIX_LENGTH_PAYLOAD_ON,
+                      0, true, 0, 0, LORA_IQ_INVERSION_ON, true);
+    state = STATE_RX;
+}
+
+void VextON(void) {
+    pinMode(Vext, OUTPUT);
+    digitalWrite(Vext, LOW);
+}
+
+void VextOFF(void) {
+    pinMode(Vext, OUTPUT);
+    digitalWrite(Vext, HIGH);
+}
+
+void enterDeepSleep() {
+    #ifdef DEBUG
+    Serial.println("Entering deep sleep (LoRa module stays powered for wake-up)...");
+    #endif
+    factory_display.clearBuffer();
+    factory_display.sendBuffer();
+    Radio.Standby();
+    Radio.Rx(0); // Continuous RX for wake-up
+    pinMode(RADIO_DIO_1, INPUT);
+    pinMode(RADIO_NSS, INPUT);
+    pinMode(RADIO_RESET, INPUT);
+    pinMode(RADIO_BUSY, INPUT);
+    pinMode(LORA_CLK, INPUT);
+    pinMode(LORA_MISO, INPUT);
+    pinMode(LORA_MOSI, INPUT);
+    pinMode(RADIO_DIO_0, INPUT_PULLDOWN);
+    esp_sleep_enable_ext1_wakeup(1ULL << RADIO_DIO_0, ESP_EXT1_WAKEUP_ANY_HIGH);
+    esp_deep_sleep_start();
+}
+
+// ---------------------------------------------------------------------------------------------//
+//                                  SETUP
+// ---------------------------------------------------------------------------------------------//
+void setup() {
+    #ifdef DEBUG
+    Serial.begin(115200);
+    Serial.println("\n"); // First line of debug message
+    #endif
+    randomSeed(analogRead(0)); // Seed random number generator
+    VextON();
+    pinMode(USER_LED, OUTPUT);
+    digitalWrite(USER_LED, LOW);
+    pinMode(RELAY, OUTPUT);
+    digitalWrite(RELAY, LOW);
+
+    delay(100);
+    factory_display.begin();
+
+    if(esp_sleep_get_wakeup_cause()==0){
+        factory_display.clearBuffer();
+
+        //factory_display.drawBitmap(0, 0, 64, 128,lcd_bitmap);
+        factory_display.drawXBM(0, 0, 64, 128, lcd_bitmap);
+        //factory_display.drawBitmap(0, 0, 64, 128, splash); 
+        factory_display.sendBuffer();
+        delay(2000);
+    }
+
+    factory_display.clearBuffer();
+    factory_display.setFont(u8g2_font_helvR08_tr);
+    // Initial status text - NO TICKS ON STARTUP
+    updateBottomRow("Ready !!"); 
+    factory_display.sendBuffer();
+    lora_init(); // Single LoRa initialization
+    #ifdef DEBUG
+    Serial.println("LoRa initialized");
+    Serial.printf("Wake up cause: %d, RADIO_DIO_0 state: %d\n", esp_sleep_get_wakeup_cause(), digitalRead(RADIO_DIO_0));
+    #endif
+    lastActivityTime = millis();
+    #ifdef DEBUG
+    Serial.println("Setup complete");
+    #endif
+}
+
+// ---------------------------------------------------------------------------------------------//
+//                                  MAIN LOOP
+// ---------------------------------------------------------------------------------------------//
+void loop() {
+    if (ledFlashing && (millis() - ledFlashStart >= RELAY_ONTIME)) {
+        digitalWrite(USER_LED, LOW);
+        digitalWrite(RELAY, LOW);
+        ledFlashing = false;
+        clearSymbol();
+    }
+
+    if ((unsigned long)(millis() - lastActivityTime) >= DEEP_SLEEP_TIMEOUT && !receiveflag) {
+        enterDeepSleep();
+    }
+
+    if (receiveflag && state == LOWPOWER) {
+        receiveflag = false;
+        #ifdef DEBUG
+        char displayBuf[BUFFER_SIZE + 20];
+        snprintf(displayBuf, sizeof(displayBuf), "R_data: %s, Size: %d, RSSI: %d", decrypted_packet, strlen(decrypted_packet), Rssi);
+        Serial.println(displayBuf);
+        #endif
+    }
+
+    if (ackDisplayed && (millis() - ackDisplayStart >= ACK_DISPLAY_TIMEOUT) && (state == LOWPOWER || state == STATE_RX)) {
+        ackDisplayed = false;
+        if (ackSent) {
+            updateBottomRow("Ready !!");
+            //drawStatusTicks(2);
+        }
+    }
+
+    switch (state) {
+        case STATE_RX:
+            #ifdef DEBUG
+            Serial.println("Entering STATE_RX");
+            #endif
+            Radio.Rx(0);
+            if (!ackDisplayed) {
+                //updateBottomRow("Ready !!");
+                if (ackSent) {
+                    //drawStatusTicks(0);
+                }
+            }
+            state = LOWPOWER;
+            break;
+        case STATE_TX:{
+            #ifdef DEBUG
+            Serial.println("Entering STATE_TX");
+            #endif
+            
+            int randNum = random(0,10000);
+
+            snprintf(txpacket, BUFFER_SIZE, "ACK:%d", randNum);
+            txpacket[BUFFER_SIZE - 1] = '\0';
+            xor_crypt(txpacket, strlen(txpacket));
+            Radio.Send((uint8_t *)txpacket, strlen(txpacket));
+            #ifdef DEBUG
+            Serial.printf("Sending encrypted ACK:%d\n", randNum);
+            #endif
+            state = LOWPOWER;
+            break;
+        }
+        case LOWPOWER:
+            Radio.IrqProcess();
+            break;
+    }
+}

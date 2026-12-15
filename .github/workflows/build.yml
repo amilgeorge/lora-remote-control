@@ -1,0 +1,45 @@
+name: Build Gate_Tx firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/Gate_Tx/**"
+      - ".github/workflows/build.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create secrets.h from GitHub Secrets
+        run: |
+          cat > src/Gate_Tx/secrets.h <<EOF
+          #pragma once
+          #define BLYNK_TEMPLATE_ID "${{ secrets.BLYNK_TEMPLATE_ID }}"
+          #define BLYNK_TEMPLATE_NAME "${{ secrets.BLYNK_TEMPLATE_NAME }}"
+          #define BLYNK_AUTH_TOKEN "${{ secrets.BLYNK_AUTH_TOKEN }}"
+          EOF
+
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://resource.heltec.cn/download/package_heltec_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install Heltec-esp32:esp32
+          arduino-cli lib install "U8g2" "Blynk"
+
+      - name: Compile
+        run: |
+          arduino-cli compile --fqbn Heltec-esp32:esp32:heltec_wifi_lora_32_V3 --export-binaries src/Gate_Tx
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-tx-firmware
+          path: src/Gate_Tx/build/
