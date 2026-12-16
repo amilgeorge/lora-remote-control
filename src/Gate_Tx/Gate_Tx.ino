@@ -665,18 +665,14 @@ void handleProcessedRequest(bool ACK_STATUS) {
 // Periodic Wi-Fi Reconnect Check **
 void wifi_reconnect_check() {
     if (WiFi.status() != WL_CONNECTED) {
-        // Only attempt to connect if an attempt isn't already active
-        if (!wifiRetryAttempted) {
-            #ifdef DEBUG
-            Serial.println("WiFi not connected. Retrying connection...");
-            #endif
-            // Re-call WiFi.begin(). This is non-blocking.
-            WiFi.reconnect();
-            wifiRetryAttempted = true; // Set flag so we don't flood the attempt
-        }
+        #ifdef DEBUG
+        Serial.println("WiFi not connected. Retrying connection...");
+        #endif
+        WiFi.disconnect(false, false);
+        WiFi.mode(WIFI_STA);
+        WiFi.begin();
     } else {
-        // If connected, ensure the icon is correct and Blynk is connected        
-        wifiRetryAttempted = false; // Reset flag
+        // If connected, ensure the icon is correct and Blynk is connected
         if (!Blynk.connected()) {
             #ifdef DEBUG
             Serial.println("WiFi is up, but Blynk is down. Attempting Blynk reconnect...");
