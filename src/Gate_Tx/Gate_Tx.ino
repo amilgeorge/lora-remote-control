@@ -31,6 +31,9 @@ Blynk by Volodymyr Shymanskyy
 #include <Arduino.h>
 #include <LoRaWan_APP.h>
 #include <U8g2lib.h>
+#include "esp_system.h"
+#include "esp_task_wdt.h"
+#include "esp_idf_version.h"
 
 //FOR BLYNK/WIFI INTERFACE
 // Secrets are provided via src/Gate_Tx/secrets.h (gitignored) or CI-generated from GitHub Secrets.
@@ -672,12 +675,11 @@ void wifi_reconnect_check() {
         WiFi.mode(WIFI_STA);
         WiFi.begin();
     } else {
-        // If connected, ensure the icon is correct and Blynk is connected
+        // If connected, ensure the icon is correct; Blynk reconnect is handled in loop() with a short timeout.
         if (!Blynk.connected()) {
             #ifdef DEBUG
-            Serial.println("WiFi is up, but Blynk is down. Attempting Blynk reconnect...");
+            Serial.println("WiFi is up, but Blynk is down. Reconnect will be attempted in loop().");
             #endif
-            // Blynk.connect() is blocking and will be handled by Blynk.run()
         }
     }
     drawWifiIcon();
@@ -800,7 +802,6 @@ void connectToWiFi() {
         // Blynk.config() attempts to load a token from NVS first.
         // If no token is found, it uses the hardcoded 'auth' value.
         Blynk.config(auth, BLYNK_SERVER, BLYNK_PORT);
-        Blynk.connect(); 
 
     } else {
         #ifdef DEBUG
@@ -893,7 +894,7 @@ void setup() {
 
     #ifdef DEBUG
     Serial.begin(115200);
-    Serial.println("\n");
+    Serial.printf("\nReset reason: %d\n", (int)esp_reset_reason());
     #endif
     randomSeed(analogRead(0)); 
     VextON();
@@ -949,6 +950,20 @@ void setup() {
         delay(100); 
         state = STATE_TX_WAKEUP;
     }
+
+#if ESP_IDF_VERSION_MAJOR >= 5
+    {
+        esp_task_wdt_config_t wdt_config = {};
+        wdt_config.timeout_ms = 30000;
+        wdt_config.idle_core_mask = 0;
+        wdt_config.trigger_panic = true;
+        esp_task_wdt_init(&wdt_config);
+    }
+#else
+    esp_task_wdt_init(30, true);
+#endif
+    esp_task_wdt_add(NULL);
+
     #ifdef DEBUG
     Serial.println("Setup complete");
     #endif
@@ -958,9 +973,20 @@ void setup() {
 //                                  MAIN LOOP
 // ---------------------------------------------------------------------------------------------//
 void loop() {
+    esp_task_wdt_reset();
 
-    // BLYNK: MUST be called frequently to process commands
-    Blynk.run();
+    // BLYNK: process when connected; retry connect with short timeout when not.
+    if (WiFi.status() == WL_CONNECTED) {
+        if (Blynk.connected()) {
+            Blynk.run();
+        } else {
+            static unsigned long lastBlynkRetry = 0;
+            if (millis() - lastBlynkRetry >= 10000) {
+                lastBlynkRetry = millis();
+                Blynk.connect(1000);
+            }
+        }
+    }
     timer.run();
 
     checkFactoryReset();
