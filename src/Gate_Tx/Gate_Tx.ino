@@ -40,6 +40,10 @@ Blynk by Volodymyr Shymanskyy
 // Copy src/Gate_Tx/secrets.example.h -> src/Gate_Tx/secrets.h for local builds.
 #include "secrets.h"
 
+#ifndef BLYNK_FIRMWARE_VERSION
+#define BLYNK_FIRMWARE_VERSION "0.2.0"
+#endif
+
 static const char auth[] = BLYNK_AUTH_TOKEN;
 
 #define BLYNK_HEARTBEAT 15
