@@ -34,6 +34,7 @@ Blynk by Volodymyr Shymanskyy
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_idf_version.h"
+#include <Preferences.h>
 
 //FOR BLYNK/WIFI INTERFACE
 // Secrets are provided via src/Gate_Tx/secrets.h (gitignored) or CI-generated from GitHub Secrets.
@@ -180,6 +181,52 @@ void blynk_command_trigger(); // Forward declaration
 
 // ** NEW: Wi-Fi Reconnect Flag **
 bool wifiRetryAttempted = false; // Tracks if a non-blocking retry is ongoing
+
+Preferences bootLogPrefs;
+RTC_DATA_ATTR char lastBlynkEvent[96] = "none";
+RTC_DATA_ATTR uint32_t lastBlynkEventMs = 0;
+RTC_DATA_ATTR int lastBlynkWifiStatus = -1;
+RTC_DATA_ATTR int lastBlynkRssi = 0;
+RTC_NOINIT_ATTR char lastBootBlynkEvent[96];
+RTC_NOINIT_ATTR uint32_t lastBootBlynkEventMs;
+RTC_NOINIT_ATTR int lastBootBlynkWifiStatus;
+RTC_NOINIT_ATTR int lastBootBlynkRssi;
+RTC_NOINIT_ATTR uint32_t lastBootBlynkMagic;
+
+static void persistBlynkEvent(const char *event) {
+    strncpy(lastBlynkEvent, event, sizeof(lastBlynkEvent) - 1);
+    lastBlynkEvent[sizeof(lastBlynkEvent) - 1] = '\0';
+    lastBlynkEventMs = millis();
+    lastBlynkWifiStatus = (int)WiFi.status();
+    lastBlynkRssi = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+    strncpy(lastBootBlynkEvent, lastBlynkEvent, sizeof(lastBootBlynkEvent));
+    lastBootBlynkEventMs = lastBlynkEventMs;
+    lastBootBlynkWifiStatus = lastBlynkWifiStatus;
+    lastBootBlynkRssi = lastBlynkRssi;
+    lastBootBlynkMagic = 0xB17ECAFE;
+    bootLogPrefs.begin("blynklog", false);
+    bootLogPrefs.putString("evt", lastBlynkEvent);
+    bootLogPrefs.putUInt("ms", lastBlynkEventMs);
+    bootLogPrefs.putInt("wifi", lastBlynkWifiStatus);
+    bootLogPrefs.putInt("rssi", lastBlynkRssi);
+    bootLogPrefs.end();
+}
+
+static void logPersistedBlynkEvent() {
+    #ifdef DEBUG
+    if (esp_reset_reason() != ESP_RST_POWERON && lastBootBlynkMagic == 0xB17ECAFE) {
+        Serial.printf("Prev Blynk event (RTC): %s at %lums wifi=%d rssi=%d\n",
+                      lastBootBlynkEvent, (unsigned long)lastBootBlynkEventMs, lastBootBlynkWifiStatus, lastBootBlynkRssi);
+    }
+    bootLogPrefs.begin("blynklog", true);
+    String evt = bootLogPrefs.getString("evt", "none");
+    uint32_t ms = bootLogPrefs.getUInt("ms", 0);
+    int wifi = bootLogPrefs.getInt("wifi", -1);
+    int rssi = bootLogPrefs.getInt("rssi", 0);
+    bootLogPrefs.end();
+    Serial.printf("Prev Blynk event (NVS): %s at %lums wifi=%d rssi=%d\n", evt.c_str(), (unsigned long)ms, wifi, rssi);
+    #endif
+}
 
 // Declare callback functions with C linkage
 extern "C" {
@@ -627,6 +674,7 @@ void enterPowerSaving() {
 
 // BLYNK Event: Executed when the device successfully connects to the Blynk cloud
 BLYNK_CONNECTED() {
+    persistBlynkEvent("connected");
     #ifdef DEBUG
     Serial.printf("Blynk Connected. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
     #endif
@@ -636,6 +684,7 @@ BLYNK_CONNECTED() {
 }
 
 BLYNK_DISCONNECTED() {
+    persistBlynkEvent("disconnected");
     #ifdef DEBUG
     Serial.printf("Blynk Disconnected. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
     #endif
@@ -909,6 +958,7 @@ void setup() {
     #ifdef DEBUG
     Serial.begin(115200);
     Serial.printf("\nReset reason: %d\n", (int)esp_reset_reason());
+    logPersistedBlynkEvent();
     #endif
     randomSeed(analogRead(0)); 
     VextON();
@@ -997,6 +1047,7 @@ void loop() {
             static unsigned long lastBlynkRetry = 0;
             if (millis() - lastBlynkRetry >= 15000) {
                 lastBlynkRetry = millis();
+                persistBlynkEvent("connect_attempt");
                 #ifdef DEBUG
                 Serial.printf("Blynk reconnect attempt. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
                 #endif
