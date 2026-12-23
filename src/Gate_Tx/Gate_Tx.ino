@@ -41,7 +41,7 @@ Blynk by Volodymyr Shymanskyy
 #include "secrets.h"
 
 #ifndef BLYNK_FIRMWARE_VERSION
-#define BLYNK_FIRMWARE_VERSION "0.2.0"
+#define BLYNK_FIRMWARE_VERSION "0.2.1"
 #endif
 
 static const char auth[] = BLYNK_AUTH_TOKEN;
@@ -51,6 +51,9 @@ static const char auth[] = BLYNK_AUTH_TOKEN;
 
 #include <WiFi.h>
 #include <WiFiClient.h>
+#ifdef DEBUG
+#define BLYNK_PRINT Serial
+#endif
 #include <BlynkSimpleEsp32.h>
 #include "WiFiProv.h"
 #include <nvs_flash.h>
@@ -625,11 +628,18 @@ void enterPowerSaving() {
 // BLYNK Event: Executed when the device successfully connects to the Blynk cloud
 BLYNK_CONNECTED() {
     #ifdef DEBUG
-    Serial.println("Blynk Connected Successfully !");
+    Serial.printf("Blynk Connected. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
     #endif
     //updateBottomRow("Blynk READY!");
     drawWifiIcon();
     wifiRetryAttempted = false; // Reset retry flag on success
+}
+
+BLYNK_DISCONNECTED() {
+    #ifdef DEBUG
+    Serial.printf("Blynk Disconnected. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    #endif
+    drawWifiIcon();
 }
 
 // BLYNK Command Trigger Function
@@ -979,15 +989,18 @@ void setup() {
 void loop() {
     esp_task_wdt_reset();
 
-    // BLYNK: process when connected; retry connect with short timeout when not.
+    // BLYNK: process when connected; retry connect with bounded timeout when not.
     if (WiFi.status() == WL_CONNECTED) {
         if (Blynk.connected()) {
             Blynk.run();
         } else {
             static unsigned long lastBlynkRetry = 0;
-            if (millis() - lastBlynkRetry >= 10000) {
+            if (millis() - lastBlynkRetry >= 15000) {
                 lastBlynkRetry = millis();
-                Blynk.connect(1000);
+                #ifdef DEBUG
+                Serial.printf("Blynk reconnect attempt. WiFi=%d IP=%s RSSI=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+                #endif
+                Blynk.connect(4000);
             }
         }
     }
